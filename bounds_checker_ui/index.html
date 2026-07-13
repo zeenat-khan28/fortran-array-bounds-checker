@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fortran Bounds Checker UI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=JetBrains+Mono:wght@300;400&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #09090b;
+            --surface: #18181b;
+            --border: #27272a;
+            --text-primary: #fafafa;
+            --text-secondary: #a1a1aa;
+            --error-color: #f87171;
+            --success-color: #4ade80;
+        }
+
+        body { 
+            margin: 0; 
+            padding: 0; 
+            font-family: 'Inter', sans-serif; 
+            display: flex; 
+            height: 100vh; 
+            flex-direction: column; 
+            background-color: var(--bg); 
+            color: var(--text-primary);
+        }
+
+        header { 
+            padding: 16px 24px; 
+            display: flex; 
+            align-items: center; 
+            justify-content: space-between; 
+            border-bottom: 1px solid var(--border); 
+            background-color: var(--bg);
+        }
+
+        h1 { 
+            margin: 0; 
+            font-size: 15px; 
+            font-weight: 500;
+            letter-spacing: 0.5px;
+            color: var(--text-primary);
+        }
+
+        .toolbar { 
+            display: flex; 
+            gap: 12px; 
+            align-items: center;
+        }
+
+        button { 
+            background-color: var(--text-primary);
+            color: var(--bg); 
+            border: none;
+            padding: 8px 16px; 
+            cursor: pointer; 
+            border-radius: 4px; 
+            font-size: 13px;
+            font-weight: 500;
+            font-family: 'Inter', sans-serif;
+            transition: opacity 0.2s;
+        }
+
+        button:hover { 
+            opacity: 0.9;
+        }
+
+        select { 
+            background-color: var(--surface); 
+            color: var(--text-primary); 
+            border: 1px solid var(--border); 
+            padding: 7px 12px; 
+            font-size: 13px; 
+            border-radius: 4px;
+            font-family: 'Inter', sans-serif;
+            outline: none;
+            cursor: pointer;
+            transition: border-color 0.2s;
+        }
+
+        select:hover, select:focus {
+            border-color: var(--text-secondary);
+        }
+
+        #main { 
+            display: flex; 
+            flex: 1; 
+            overflow: hidden;
+            padding: 24px;
+            gap: 24px;
+        }
+
+        .panel {
+            background-color: var(--surface);
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        #editor-wrapper { flex: 1; }
+        #editor-container { flex: 1; }
+
+        #output-wrapper { width: 45%; }
+
+        .panel-header { 
+            padding: 12px 16px; 
+            font-size: 11px; 
+            font-weight: 500;
+            letter-spacing: 1px;
+            text-transform: uppercase; 
+            color: var(--text-secondary); 
+            border-bottom: 1px solid var(--border);
+            background-color: var(--surface);
+        }
+
+        pre#output { 
+            margin: 0; 
+            padding: 16px; 
+            overflow-y: auto; 
+            flex: 1; 
+            font-family: 'JetBrains Mono', monospace; 
+            font-size: 13px; 
+            line-height: 1.6;
+            color: var(--text-primary); 
+            white-space: pre-wrap;
+        }
+
+        .error-text { color: var(--error-color) !important; }
+        .success-text { color: var(--success-color) !important; }
+        .summary-text { color: #ffffff !important; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Fortran Array Bounds Checker</h1>
+        <div class="toolbar">
+            <select id="testcase-select">
+                <option value="">-- Load a Test Case --</option>
+            </select>
+            <button id="compile-btn">Compile</button>
+        </div>
+    </header>
+    <div id="main">
+        <div class="panel" id="editor-wrapper">
+            <div class="panel-header">Code Editor</div>
+            <div id="editor-container"></div>
+        </div>
+        <div class="panel" id="output-wrapper">
+            <div class="panel-header">Terminal Output</div>
+            <pre id="output">Ready. Select a test case or type code and hit Compile.</pre>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.40.0/min/vs/loader.js"></script>
+    <script>
+        require.config({ paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.40.0/min/vs' }});
+        require(['vs/editor/editor.main'], function() {
+            
+            monaco.editor.defineTheme('minimal-dark', {
+                base: 'vs-dark',
+                inherit: true,
+                rules: [],
+                colors: {
+                    'editor.background': '#18181b',
+                    'editor.lineHighlightBackground': '#27272a',
+                    'editorLineNumber.foreground': '#52525b',
+                    'editorIndentGuide.background': '#27272a'
+                }
+            });
+
+            var editor = monaco.editor.create(document.getElementById('editor-container'), {
+                value: '! Type Fortran code here\n',
+                language: 'fortran',
+                theme: 'minimal-dark',
+                automaticLayout: true,
+                minimap: { enabled: false },
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 13,
+                padding: { top: 16 }
+            });
+
+            // Load test cases
+            fetch('/testcases')
+                .then(r => r.json())
+                .then(files => {
+                    const select = document.getElementById('testcase-select');
+                    files.sort((a, b) => {
+                        const numA = parseInt(a.match(/\d+/)[0]);
+                        const numB = parseInt(b.match(/\d+/)[0]);
+                        return numA - numB;
+                    });
+                    
+                    files.forEach(f => {
+                        const opt = document.createElement('option');
+                        opt.value = f;
+                        opt.textContent = f;
+                        select.appendChild(opt);
+                    });
+                });
+
+            // Load selected test case
+            document.getElementById('testcase-select').addEventListener('change', (e) => {
+                if (!e.target.value) return;
+                fetch('/testcase/' + encodeURIComponent(e.target.value))
+                    .then(r => r.text())
+                    .then(code => {
+                        editor.setValue(code);
+                        const outputEl = document.getElementById('output');
+                        outputEl.textContent = 'Loaded ' + e.target.value + '. Ready to compile.';
+                        outputEl.className = ''; // reset classes
+                    });
+            });
+
+            // Compile code
+            document.getElementById('compile-btn').addEventListener('click', () => {
+                const code = editor.getValue();
+                const outputEl = document.getElementById('output');
+                outputEl.textContent = 'Compiling...';
+                outputEl.className = '';
+                
+                fetch('/compile', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ code })
+                })
+                .then(r => r.json())
+                .then(data => {
+                    const outputText = data.output || 'Compiled successfully with no output.';
+                    
+                    if (data.returncode !== 0) {
+                        // Split at summary
+                        const summaryMarker = '===== Array Bounds Check Summary =====';
+                        const summaryIndex = outputText.indexOf(summaryMarker);
+                        
+                        if (summaryIndex !== -1) {
+                            const errorPart = outputText.substring(0, summaryIndex);
+                            const summaryPart = outputText.substring(summaryIndex);
+                            
+                            outputEl.innerHTML = '';
+                            
+                            const errorSpan = document.createElement('span');
+                            errorSpan.className = 'error-text';
+                            errorSpan.textContent = errorPart;
+                            outputEl.appendChild(errorSpan);
+                            
+                            const summarySpan = document.createElement('span');
+                            summarySpan.className = 'summary-text';
+                            summarySpan.textContent = summaryPart;
+                            outputEl.appendChild(summarySpan);
+                        } else {
+                            outputEl.textContent = outputText;
+                            outputEl.className = 'error-text';
+                        }
+                    } else if (!data.output) {
+                        outputEl.textContent = outputText;
+                        outputEl.className = 'success-text';
+                    } else {
+                        // Compiled successfully but has warnings/output
+                        const summaryMarker = '===== Array Bounds Check Summary =====';
+                        const summaryIndex = outputText.indexOf(summaryMarker);
+                        
+                        if (summaryIndex !== -1) {
+                            const warningsPart = outputText.substring(0, summaryIndex);
+                            const summaryPart = outputText.substring(summaryIndex);
+                            
+                            outputEl.innerHTML = '';
+                            
+                            const warningsSpan = document.createElement('span');
+                            warningsSpan.textContent = warningsPart; // Default color
+                            outputEl.appendChild(warningsSpan);
+                            
+                            const summarySpan = document.createElement('span');
+                            summarySpan.className = 'summary-text';
+                            summarySpan.textContent = summaryPart;
+                            outputEl.appendChild(summarySpan);
+                        } else {
+                            outputEl.textContent = outputText;
+                            outputEl.className = '';
+                        }
+                    }
+                })
+                .catch(err => {
+                    outputEl.textContent = 'Error contacting server: ' + err;
+                    outputEl.className = 'error-text';
+                });
+            });
+        });
+    </script>
+</body>
+</html>
